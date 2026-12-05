@@ -2,6 +2,12 @@
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning follows [SemVer](https://semver.org/).
 
+## [1.4.1] - 2026-12-05
+
+### Changed
+- New app icon: three stacked windows instead of the letter M. It is used in the window, the tray and the taskbar.
+- The website was redesigned (flat graphite surfaces, new feature cards) and its screenshots now show v1.4.
+
 ## [1.4.0] - 2026-12-05
 
 ### Added
@@ -85,6 +91,7 @@ First public release.
 - Dark UI with custom title bar, custom icon and system tray.
 - Development options: `--demo`, `--selftest`, `--logintest`, `--makeico`.
 
+[1.4.1]: https://github.com/blnkDev/MultiRoblox/releases/tag/v1.4.1
 [1.4.0]: https://github.com/blnkDev/MultiRoblox/releases/tag/v1.4.0
 [1.3.0]: https://github.com/blnkDev/MultiRoblox/releases/tag/v1.3.0
 [1.2.1]: https://github.com/blnkDev/MultiRoblox/releases/tag/v1.2.1
