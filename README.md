@@ -39,7 +39,8 @@
 - **Password lock (optional):** ask for a password when the program opens. **Lock now** in the tray menu hides the window until the password is typed again. Set it from the tray icon menu.
 - **Clear errors and a log:** when something fails, each account says why (expired login, rate limit, locked account, no connection), and an **Open log** button shows the details.
 - **Open time:** each client MultiRoblox opened shows how long it has been running (`open · 1h 05m`).
-- **Appearance:** dark or light theme, eight accent colors, an optional Mica background (your wallpaper, blurred and tinted, like Windows 11 apps) and smooth animations. All of it is in the gear button on the title bar, and animations and Mica can be turned off.
+- **Add with cookie / Copy cookie:** paste a `.ROBLOSECURITY` cookie to add an account (it is checked with Roblox first), or right-click an account and choose **Copy cookie**. Anyone who has a cookie can enter that account, so keep it secret.
+- **Appearance:** dark or light theme, eight accent colors, an optional Mica background (your wallpaper, blurred and tinted, like Windows 11 apps) and smooth animations, plus a **compact list** with one line per account. All of it is in the gear button on the title bar, and animations and Mica can be turned off.
 - **Keyboard shortcuts:** `Enter` play, `Del` remove, `F2` nickname, `Ctrl`+`A` select all, `Ctrl`+`N` add account, `Ctrl`+`T` tile windows, `Ctrl`+`B` open in browser, `F5` refresh status.
 - **Sharp on any display:** DPI-aware, so it stays crisp at 125 %, 150 % and above. The window remembers its size and position.
 - **Custom UI:** custom title bar with rounded buttons, system tray icon.
@@ -55,7 +56,7 @@
 ## Usage
 
 1. **Close every Roblox window.** The panel shows **WAITING** while a client that was opened before the program is still holding the lock. Once they are all closed it turns into **MULTI ON**.
-2. **+ Add account:** your browser opens on roblox.com/login, you sign in as usual, and the account appears in the list. The temporary browser is closed and deleted automatically.
+2. **+ Add account:** your browser opens on roblox.com/login, you sign in as usual, and the account appears in the list. The temporary browser is closed and deleted automatically. The button also offers **Add with cookie...** to paste a `.ROBLOSECURITY` cookie instead.
 3. Enter the game's **Place ID** (or pick a favorite), select the accounts (`Ctrl`/`Shift` for several) and click **▶ Play**.
 4. Use **Tile windows** to arrange the clients on screen.
 
