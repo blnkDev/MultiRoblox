@@ -1412,9 +1412,11 @@ class MainForm : Form, IAnim
             g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
             var r = new Rectangle(0, 0, s - 1, s - 1);
             using (var p = RoundRect(r, (int)(s * 0.44))) using (var br = new LinearGradientBrush(r, Color.FromArgb(129, 140, 248), Color.FromArgb(79, 70, 229), 45f)) g.FillPath(br, p);
-            using (var f = new Font("Segoe UI", s * 0.52f, FontStyle.Bold, GraphicsUnit.Pixel))
-            using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-                g.DrawString("M", f, Brushes.White, new RectangleF(0, s * 0.03f, s, s), sf);
+            int w = (int)(s * 0.46f), step = (int)(s * 0.14f);   // three stacked windows, the front one opaque with a title bar
+            int[] alpha = { 95, 170, 255 };
+            for (int i = 0; i < 3; i++)
+                using (var p = RoundRect(new Rectangle(step + i * step, (int)(s * 0.40f) - i * step, w, w), Math.Max(1, (int)(s * 0.09f)))) using (var br = new SolidBrush(Color.FromArgb(alpha[i], 255, 255, 255))) g.FillPath(br, p);
+            using (var br = new SolidBrush(Color.FromArgb(79, 70, 229))) g.FillRectangle(br, (int)(s * 0.49f), (int)(s * 0.20f), w - (int)(s * 0.14f), Math.Max(1, (int)(s * 0.05f)));
         }
         return bmp;
     }
