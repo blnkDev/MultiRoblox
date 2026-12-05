@@ -2,6 +2,16 @@
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning follows [SemVer](https://semver.org/).
 
+## [1.4.0] - 2026-12-05
+
+### Added
+- **Add with cookie**: the `+ Add account` button now offers "Sign in with browser" or "Add with cookie...", where you paste a `.ROBLOSECURITY` cookie. It is checked with Roblox before it is stored. `Ctrl`+`N` still signs in with the browser.
+- **Copy cookie** in the right-click menu copies the selected account's cookie to the clipboard (keep it secret: anyone who has it can enter the account).
+- **Compact list** switch in Appearance: one line per account (status dot, name and status), so many more accounts fit on screen.
+
+### Fixed
+- MultiRoblox no longer fails to start when a Roblox client is already running and holds the `ROBLOX_singletonEvent` name as another kind of object.
+
 ## [1.3.0] - 2026-11-11
 
 ### Added
@@ -75,6 +85,7 @@ First public release.
 - Dark UI with custom title bar, custom icon and system tray.
 - Development options: `--demo`, `--selftest`, `--logintest`, `--makeico`.
 
+[1.4.0]: https://github.com/blnkDev/MultiRoblox/releases/tag/v1.4.0
 [1.3.0]: https://github.com/blnkDev/MultiRoblox/releases/tag/v1.3.0
 [1.2.1]: https://github.com/blnkDev/MultiRoblox/releases/tag/v1.2.1
 [1.2.0]: https://github.com/blnkDev/MultiRoblox/releases/tag/v1.2.0

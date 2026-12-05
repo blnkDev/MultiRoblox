@@ -887,7 +887,7 @@ static class Ui
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
     public static readonly float K;   // screen scale: 1 = 100 %, 1.5 = 150 %
-    public static bool Light, Animations, Mica;
+    public static bool Light, Animations, Mica, Compact;
     public static int AccentIndex;
     public static readonly string[] AccentNames = { "Indigo", "Blue", "Teal", "Green", "Pink", "Orange", "Red", "Violet" };
     static readonly Color[] AccentColors = { Color.FromArgb(99, 102, 241), Color.FromArgb(59, 130, 246), Color.FromArgb(13, 148, 136), Color.FromArgb(22, 163, 74),
@@ -907,6 +907,7 @@ static class Ui
         AccentIndex = int.TryParse(Store.Setting("accent", "0"), out ai) && ai >= 0 && ai < AccentColors.Length ? ai : 0;
         Animations = Store.Setting("animations", "on") != "off";
         Mica = Store.Setting("mica", "off") == "on";
+        Compact = Store.Setting("compact", "off") == "on";
         Apply();
     }
 
@@ -945,6 +946,7 @@ static class Ui
         Store.SetSetting("theme", Light ? "light" : "dark");
         Store.SetSetting("accent", AccentIndex.ToString());
         Store.SetSetting("animations", Animations ? "on" : "off");
+        Store.SetSetting("compact", Compact ? "on" : "off");
         Store.SetSetting("mica", Mica ? "on" : "off");
     }
 
@@ -1257,8 +1259,11 @@ class MainForm : Form, IAnim
         FSub = Ui.F("Segoe UI", 8.5f), FNote = Ui.F("Segoe UI", 9f);
     static readonly Icon AppIcon = Icon.FromHandle(Logo(32).GetHicon());   // one icon handle for the window and every dialog
 
-    readonly Mutex mutex = new Mutex(false, "ROBLOX_singletonMutex");
-    readonly EventWaitHandle ev = new EventWaitHandle(false, EventResetMode.ManualReset, "ROBLOX_singletonEvent");
+    // Creating these must never crash startup: when a Roblox client is already running it may hold the "ROBLOX_singletonEvent"
+    // name as a different kind of object, which makes new EventWaitHandle throw. The mutex is what actually holds multi-client.
+    readonly Mutex mutex = Try(() => new Mutex(false, "ROBLOX_singletonMutex"));
+    readonly EventWaitHandle ev = Try(() => new EventWaitHandle(false, EventResetMode.ManualReset, "ROBLOX_singletonEvent"));
+    static T Try<T>(Func<T> make) where T : class { try { return make(); } catch (Exception ex) { Store.Log("singleton handle: " + ex.Message); return null; } }
     public static bool Demo;
     readonly List<Account> accounts = Demo ? DemoAccounts() : Store.Load();
     readonly AccountList list = new AccountList();
@@ -1528,7 +1533,7 @@ class MainForm : Form, IAnim
         B(clients, 20, 18, 290, 20);
 
         B(list, 20, 56, 520, 246);
-        list.BorderStyle = BorderStyle.None; list.DrawMode = DrawMode.OwnerDrawFixed; list.ItemHeight = S(54);
+        list.BorderStyle = BorderStyle.None; list.DrawMode = DrawMode.OwnerDrawFixed; list.ItemHeight = RowH;
         list.SelectionMode = SelectionMode.MultiExtended;
         list.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
         list.DrawItem += DrawAccount;
@@ -1606,7 +1611,10 @@ class MainForm : Form, IAnim
         };
         editBox.Leave += delegate { EndEdit(true, false); };   // clicking anywhere else saves too
         body.Controls.Add(editBox); editBox.BringToFront();
-        btnAdd.Click += delegate { AddAccount(); };
+        var addMenu = new ContextMenu();   // + Add account opens this; Ctrl+N still signs in with the browser directly
+        addMenu.MenuItems.Add("Sign in with browser", delegate { AddAccount(); });
+        addMenu.MenuItems.Add("Add with cookie...", delegate { AddByCookie(); });
+        btnAdd.Click += delegate { addMenu.Show(btnAdd, new Point(0, btnAdd.Height)); };
         btnRemove.Click += delegate { RemoveSelected(); };
         btnWeb.Click += delegate { OpenSelectedInBrowser(); };
         var ctx = new ContextMenu();
@@ -1615,9 +1623,15 @@ class MainForm : Form, IAnim
         ctx.MenuItems.Add(miClose);
         ctx.MenuItems.Add("-");
         ctx.MenuItems.Add("Open in browser", delegate { OpenSelectedInBrowser(); });
+        var miCopy = new MenuItem("Copy cookie", delegate { CopyCookie(); });
+        ctx.MenuItems.Add(miCopy);
         ctx.MenuItems.Add("Nickname...", delegate { RenameSelected(); });
         ctx.MenuItems.Add("Remove", delegate { RemoveSelected(); });
-        ctx.Popup += delegate { miClose.Enabled = list.SelectedItems.Cast<Account>().Any(a => a.Pid != 0); };   // only clients opened by MultiRoblox can be closed
+        ctx.Popup += delegate
+        {
+            miClose.Enabled = list.SelectedItems.Cast<Account>().Any(a => a.Pid != 0);   // only clients opened by MultiRoblox can be closed
+            miCopy.Enabled = list.SelectedItems.Count == 1 && list.SelectedItems.Cast<Account>().First().Cookie.Length > 0;
+        };
         list.ContextMenu = ctx;
         lookup.Interval = 600; lookup.Tick += delegate { lookup.Stop(); LookupGame(); };   // wait until typing stops
         place.TextChanged += delegate { lookup.Stop(); lookup.Start(); SyncFavUi(); };
@@ -1667,11 +1681,12 @@ class MainForm : Form, IAnim
         {
             SystemEvents.UserPreferenceChanged -= wallpaper;
             tray.Visible = false; timer.Stop(); if (cts != null) cts.Cancel();
-            try { if (owned) mutex.ReleaseMutex(); } catch (Exception) { }   // closing must never fail
-            mutex.Dispose(); ev.Dispose();
+            try { if (owned && mutex != null) mutex.ReleaseMutex(); } catch (Exception) { }   // closing must never fail
+            if (mutex != null) mutex.Dispose();
+            if (ev != null) ev.Dispose();
         };
 
-        tips.SetToolTip(btnAdd, "Add an account (Ctrl+N)");
+        tips.SetToolTip(btnAdd, "Add an account: sign in with your browser, or paste a cookie (Ctrl+N signs in with the browser)");
         tips.SetToolTip(btnWeb, "Open roblox.com signed in as the selected account (Ctrl+B). Nickname: F2 or double-click");
         tips.SetToolTip(btnRemove, "Remove the selected accounts (Del)");
         tips.SetToolTip(btnTile, "Arrange the Roblox windows in a grid (Ctrl+T)");
@@ -1831,6 +1846,7 @@ class MainForm : Form, IAnim
     // Avatar circle inside a row, and the status dot on it.
     static Rectangle AvatarRect(Rectangle bounds) { return new Rectangle(bounds.X + S(10), bounds.Y + (bounds.Height - S(36)) / 2, S(36), S(36)); }
     static Rectangle DotRect(Rectangle bounds) { var a = AvatarRect(bounds); return new Rectangle(a.Right - S(10), a.Bottom - S(10), S(12), S(12)); }
+    static int RowH { get { return S(Ui.Compact ? 30 : 54); } }   // compact list fits far more accounts (RAM-style one line each)
 
     void DrawAccount(object s, DrawItemEventArgs e)
     {
@@ -1853,6 +1869,7 @@ class MainForm : Form, IAnim
         using (var p = RoundRect(row, S(14))) using (var br = new SolidBrush(Ui.Mica ? Color.FromArgb(222, fill) : fill)) g.FillPath(br, p);
         if (a.Sel > 0.02f)   // accent marker on the left of selected rows
             using (var p = RoundRect(new Rectangle(row.X + S(3), row.Y + row.Height / 4, S(3), row.Height / 2), S(3))) using (var br = new SolidBrush(Color.FromArgb((int)(255 * a.Sel), Accent))) g.FillPath(br, p);
+        if (Ui.Compact) { DrawCompactRow(g, a, row, fill, T); DrawDropLine(g, e); return; }
         var dot = AvatarRect(e.Bounds);
         if (a.Avatar != null) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.DrawImage(a.Avatar, dot); }
         else
@@ -1883,11 +1900,41 @@ class MainForm : Form, IAnim
         if (note == "open" && a.Opened != DateTime.MinValue) { a.AgeShown = Age(DateTime.Now - a.Opened); note = "open \u00B7 " + a.AgeShown; }
         if (note.Length > 0)
             TextRenderer.DrawText(g, note, FNote, new Rectangle(right.X, row.Y + S(26), right.Width, S(20)), note.StartsWith("!") ? Red : Green, T | TextFormatFlags.Right | TextFormatFlags.EndEllipsis);
-        if (dropLine >= 0)   // drag insertion marker: above this item, or below the last one
+        DrawDropLine(g, e);
+    }
+
+    // Compact row: one line per account - status dot, name, and the most relevant status on the right.
+    void DrawCompactRow(Graphics g, Account a, Rectangle row, Color fill, TextFormatFlags T)
+    {
+        Color sc = a.PresType == 2 ? Green : a.PresType == 1 ? Accent : a.PresType == 3 ? Orange : a.PresType == 0 ? Ui.Mix(Muted, Card, 0.25f) : Color.Empty;
+        if (!sc.IsEmpty)
         {
-            int y = dropLine == e.Index ? e.Bounds.Top + 1 : dropLine == list.Items.Count && e.Index == list.Items.Count - 1 ? e.Bounds.Bottom - 2 : -1;
-            if (y >= 0) using (var br = new SolidBrush(Accent)) g.FillRectangle(br, e.Bounds.X + S(4), y - 1, e.Bounds.Width - S(8), Math.Max(3, S(3)));
+            var sd = new Rectangle(row.X + S(13), row.Y + (row.Height - S(9)) / 2, S(9), S(9));
+            if (a.PresType == 2 && Ui.Animations && pulse > 0)
+            {
+                float grow = S(6) * pulse;
+                using (var br = new SolidBrush(Color.FromArgb((int)(150 * (1 - pulse)), sc))) g.FillEllipse(br, sd.X - grow, sd.Y - grow, sd.Width + 2 * grow, sd.Height + 2 * grow);
+            }
+            using (var db = new SolidBrush(sc)) g.FillEllipse(db, sd);
         }
+        string note = a.Note;
+        if (note == "open" && a.Opened != DateTime.MinValue) { a.AgeShown = Age(DateTime.Now - a.Opened); note = "open \u00B7 " + a.AgeShown; }
+        string rt; Color rc;   // right-hand status: an error wins, then live presence, then the open note
+        if (note.StartsWith("!")) { rt = note; rc = Red; }
+        else if (a.Presence.Length > 0) { rt = a.Presence; rc = a.PresType == 2 ? Green : a.PresType == 1 ? Accent : Muted; }
+        else { rt = note; rc = Green; }
+        int rightW = S(170);
+        var rightR = new Rectangle(row.Right - rightW - S(10), row.Y, rightW, row.Height);
+        if (rt.Length > 0) TextRenderer.DrawText(g, rt, FNote, rightR, rc, T | TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+        var nameR = new Rectangle(row.X + S(30), row.Y, row.Width - S(30) - rightW - S(14), row.Height);
+        TextRenderer.DrawText(g, a.Shown, FName, nameR, Fg, T | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+    }
+
+    void DrawDropLine(Graphics g, DrawItemEventArgs e)
+    {
+        if (dropLine < 0) return;   // drag insertion marker: above this item, or below the last one
+        int y = dropLine == e.Index ? e.Bounds.Top + 1 : dropLine == list.Items.Count && e.Index == list.Items.Count - 1 ? e.Bounds.Bottom - 2 : -1;
+        if (y >= 0) using (var br = new SolidBrush(Accent)) g.FillRectangle(br, e.Bounds.X + S(4), y - 1, e.Bounds.Width - S(8), Math.Max(3, S(3)));
     }
 
     // How long a client has been open: "<1m", "12m", "1h 05m".
@@ -1941,7 +1988,7 @@ class MainForm : Form, IAnim
     void Tick()
     {
         // Always try to grab the lock (same thread as the UI): if a Roblox already holds it, wait for it to close.
-        if (!owned)
+        if (!owned && mutex != null)
         {
             try { owned = mutex.WaitOne(0); }
             catch (AbandonedMutexException) { owned = true; }
@@ -1979,15 +2026,68 @@ class MainForm : Form, IAnim
             Account a = await Roblox.BrowserLogin(cts.Token, s => Say(s));
             if (IsDisposed) return;
             if (a == null) { Say("Login cancelled."); return; }
-            accounts.RemoveAll(x => x.Id == a.Id);   // same account again = just refresh the cookie
-            accounts.Add(a);
-            Store.Save(accounts);
-            RefreshList();
-            LoadAvatars();
-            Say("Account " + a.Name + " added.");
+            AddValidated(a);
         }
         catch (Exception ex) { Store.Log("AddAccount error: " + ex); Say("Error: " + ex.Message, true); }
         finally { SetBusy(false); }
+    }
+
+    // Stores a cookie-validated account (from browser sign-in or a pasted cookie); the same account again just refreshes its cookie.
+    void AddValidated(Account a)
+    {
+        accounts.RemoveAll(x => x.Id == a.Id);
+        accounts.Add(a);
+        Store.Save(accounts);
+        RefreshList();
+        LoadAvatars();
+        Say("Account " + a.Name + " added.");
+    }
+
+    // Add an account by pasting its .ROBLOSECURITY cookie (validated with Roblox before it is stored).
+    async void AddByCookie()
+    {
+        if (busy) return;
+        string raw = AskCookie();
+        if (raw == null) return;
+        string cookie = new string(raw.Where(c => !char.IsWhiteSpace(c)).ToArray());   // paste may arrive line-wrapped; a cookie value has no spaces
+        if (cookie.Length < 40) { Say("That does not look like a .ROBLOSECURITY cookie.", true); return; }
+        SetBusy(true);
+        Say("Checking the cookie...");
+        try
+        {
+            var a = await Roblox.Whoami(cookie);
+            if (IsDisposed) return;
+            if (a == null) { Say("The cookie was not accepted: " + Roblox.LastError, true); return; }
+            AddValidated(a);
+        }
+        catch (Exception ex) { Store.Log("AddByCookie error: " + ex); Say("Error: " + ex.Message, true); }
+        finally { SetBusy(false); }
+    }
+
+    static string AskCookie()
+    {
+        using (var f = new Form { Text = "Add with cookie", ClientSize = Z(400, 210), FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent,
+            MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false, BackColor = Bg, ForeColor = Fg, Font = Ui.F("Segoe UI", 9.5f), Icon = AppIcon })
+        {
+            DarkTitle(f);
+            var l = new Label { Text = "Paste the account's .ROBLOSECURITY cookie. It is checked with Roblox before being added. Anyone who has this cookie can enter the account.", Size = Z(368, 54), Location = P(16, 12), ForeColor = Muted };
+            var t = new TextBox { Location = P(16, 72), Size = Z(368, 80), Multiline = true, ScrollBars = ScrollBars.Vertical, BackColor = Card, ForeColor = Fg, BorderStyle = BorderStyle.FixedSingle, Font = Ui.F("Consolas", 9f) };
+            var ok = MakeButton("Add", true); B(ok, 284, 164, 100, 32); ok.DialogResult = DialogResult.OK;
+            var cancel = MakeButton("Cancel", false); B(cancel, 176, 164, 100, 32); cancel.DialogResult = DialogResult.Cancel;
+            f.Controls.AddRange(new Control[] { l, t, ok, cancel });
+            f.AcceptButton = ok; f.CancelButton = cancel;
+            f.Shown += delegate { f.Activate(); t.Focus(); };
+            return f.ShowDialog() == DialogResult.OK && t.Text.Trim().Length > 0 ? t.Text : null;
+        }
+    }
+
+    // Copies the selected account's cookie to the clipboard (the "cookie extractor"): the symmetric opposite of Add with cookie.
+    void CopyCookie()
+    {
+        var sel = list.SelectedItems.Cast<Account>().ToList();
+        if (sel.Count != 1 || sel[0].Cookie.Length == 0) { Say("Select one account that has a saved cookie.", true); return; }
+        try { Clipboard.SetText(sel[0].Cookie); Say("Cookie for " + sel[0].Shown + " copied. Anyone who has it can enter the account - keep it secret."); }
+        catch (Exception ex) { Say("Could not copy the cookie: " + ex.Message, true); }
     }
 
     async void LookupGame()
@@ -2040,7 +2140,8 @@ class MainForm : Form, IAnim
         editing = a;
         editBox.Text = a.Nick;
         editBox.Width = S(250);
-        editBox.Location = new Point(list.Left + r.X + S(49), list.Top + r.Y + S(18) - editBox.Height / 2);   // right over the name
+        int nx = Ui.Compact ? S(28) : S(49), cy = Ui.Compact ? r.Height / 2 : S(18);   // over the name, which sits lower in a full row
+        editBox.Location = new Point(list.Left + r.X + nx, list.Top + r.Y + cy - editBox.Height / 2);
         editBox.Visible = true; editBox.BringToFront();
         Native.SendMessage(editBox.Handle, 0x1501, (IntPtr)1, "Nickname");   // EM_SETCUEBANNER: hint shown while it is empty
         editBox.Focus(); editBox.SelectAll();
@@ -2295,6 +2396,7 @@ class MainForm : Form, IAnim
         icon.BackColor = Card; place.BackColor = Card; place.ForeColor = Fg; favBox.BackColor = Card; favBox.ForeColor = Fg;
         editBox.BackColor = Bg; editBox.ForeColor = Fg;
         foreach (var b in body.Controls.OfType<FxButton>().Concat(bar.Controls.OfType<FxButton>())) Recolor(b);
+        if (list.ItemHeight != RowH) { EndEdit(false, false); list.ItemHeight = RowH; }   // switching compact on/off resizes every row
         SyncFavUi();
         Tick();
         Invalidate(true);
@@ -2320,21 +2422,23 @@ class MainForm : Form, IAnim
                 tips.SetToolTip(sw, Ui.AccentNames[i]);
                 swatches.Add(sw);
             }
-            var cbAnim = new CheckBox { Text = "Animations", AutoSize = true, Location = P(16, 160), Checked = Ui.Animations, FlatStyle = FlatStyle.Flat };
+            var cbCompact = new CheckBox { Text = "Compact list", AutoSize = true, Location = P(16, 160), Checked = Ui.Compact, FlatStyle = FlatStyle.Flat };
+            var cbAnim = new CheckBox { Text = "Animations", AutoSize = true, Location = P(150, 160), Checked = Ui.Animations, FlatStyle = FlatStyle.Flat };
             var cbMica = new CheckBox { Text = "Mica background (blurred wallpaper)", AutoSize = true, Location = P(16, 188), Checked = Ui.Mica, FlatStyle = FlatStyle.Flat };
             var close = MakeButton("Close", true); B(close, 244, 224, 100, 32); close.DialogResult = DialogResult.OK;
             dark.Click += delegate { Ui.Light = false; Changed(f); };
             light.Click += delegate { Ui.Light = true; Changed(f); };
+            cbCompact.CheckedChanged += delegate { Ui.Compact = cbCompact.Checked; Changed(f); };
             cbAnim.CheckedChanged += delegate { Ui.Animations = cbAnim.Checked; Changed(f); };
             cbMica.CheckedChanged += delegate { Ui.Mica = cbMica.Checked; Changed(f); };
-            f.Controls.AddRange(new Control[] { lTheme, dark, light, lAcc, cbAnim, cbMica, close });
+            f.Controls.AddRange(new Control[] { lTheme, dark, light, lAcc, cbCompact, cbAnim, cbMica, close });
             f.Controls.AddRange(swatches.ToArray());
             f.AcceptButton = close; f.CancelButton = close;
             f.Tag = (Action)delegate
             {
                 f.BackColor = Bg; f.ForeColor = Fg;
                 lTheme.ForeColor = lAcc.ForeColor = Muted;
-                cbAnim.ForeColor = cbMica.ForeColor = Fg;
+                cbCompact.ForeColor = cbAnim.ForeColor = cbMica.ForeColor = Fg;
                 dark.Tag = Ui.Light ? null : "accent"; light.Tag = Ui.Light ? "accent" : null;
                 Recolor(dark); Recolor(light); Recolor(close);
                 for (int i = 0; i < swatches.Count; i++) { swatches[i].BackColor = Ui.AccentOf(i); swatches[i].Text = i == Ui.AccentIndex ? "\u2713" : ""; }
